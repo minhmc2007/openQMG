@@ -1,0 +1,270 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build and smoke test
+        run: |
+          set -eu
+          CC=${{ matrix.compiler }}
+          $CC -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
+          if $CC -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          elif $CC -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          else
+            $CC -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+          fi
+          ./openqmg --info prebuilt/bootsamsung.qmg
+          ./openqmg-c99 --info prebuilt/bootsamsung.qmg
+      - name: Static glibc build
+        if: matrix.compiler == 'gcc'
+        run: |
+          set -eu
+          gcc -std=c99 -O2 -Wall -Wextra -Wpedantic -static -o openqmg-c99-static src/openqmg_c99.c
+          if gcc -std=c23 -O2 -Wall -Wextra -Wpedantic -static -o openqmg-static src/openqmg.c 2>/dev/null; then
+            :
+          else
+            gcc -std=c2x -O2 -Wall -Wextra -Wpedantic -static -o openqmg-static src/openqmg.c
+          fi
+          file openqmg-static openqmg-c99-static
+          ./openqmg-static --info prebuilt/bootsamsung.qmg
+          ./openqmg-c99-static --info prebuilt/bootsamsung.qmg
+      - name: Static musl build
+        if: matrix.compiler == 'gcc'
+        run: |
+          set -eu
+          musl-gcc -std=c99 -O2 -Wall -Wextra -Wpedantic -static -o openqmg-c99-musl src/openqmg_c99.c
+          musl-gcc -std=c2x -O2 -Wall -Wextra -Wpedantic -static -o openqmg-musl src/openqmg.c
+          file openqmg-musl openqmg-c99-musl
+          ./openqmg-musl --info prebuilt/bootsamsung.qmg
+          ./openqmg-c99-musl --info prebuilt/bootsamsung.qmg
+
+  musl-alpine:
+    runs-on: ubuntu-latest
+    container: alpine:latest
+    steps:
+      - name: Install git
+        run: apk add --no-cache git
+      - uses: actions/checkout@v4
+      - name: Build musl dynamic and static
+        run: |
+          set -eu
+          apk add --no-cache build-base
+          cc -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
+          if cc -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          elif cc -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          else
+            cc -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+          fi
+          cc -std=c99 -O2 -static -Wall -Wextra -Wpedantic -o openqmg-c99-static src/openqmg_c99.c
+          cc -O2 -static -Wall -Wextra -Wpedantic -o openqmg-static src/openqmg.c
+          file openqmg openqmg-c99 openqmg-static openqmg-c99-static
+          ./openqmg --info prebuilt/bootsamsung.qmg
+          ./openqmg-c99 --info prebuilt/bootsamsung.qmg
+          ./openqmg-static --info prebuilt/bootsamsung.qmg
+          ./openqmg-c99-static --info prebuilt/bootsamsung.qmg
+
+  linux-cross-arch:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - linux/arm64
+          - linux/riscv64
+          - linux/ppc64le
+          - linux/s390x
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: ${{ matrix.platform }}
+      - name: Build and run on ${{ matrix.platform }}
+        run: |
+          set -eu
+          docker run --rm --platform ${{ matrix.platform }} \
+            -v "$PWD:/src" -w /src alpine:latest sh -c '
+              set -eu
+              apk add --no-cache build-base
+              cc -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
+              if cc -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+                :
+              elif cc -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+                :
+              else
+                cc -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+              fi
+              ./openqmg --info prebuilt/bootsamsung.qmg
+              ./openqmg-c99 --info prebuilt/bootsamsung.qmg
+            '
+
+  macos:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-latest, macos-14]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and smoke test
+        run: |
+          set -eu
+          uname -a
+          clang --version
+          clang -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
+          if clang -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          elif clang -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          else
+            clang -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+          fi
+          ./openqmg --info prebuilt/bootsamsung.qmg
+          ./openqmg-c99 --info prebuilt/bootsamsung.qmg
+
+  windows-msys2:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          update: true
+          install: gcc make
+      - name: Build and smoke test
+        run: |
+          set -eu
+          cc --version
+          cc -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99.exe src/openqmg_c99.c
+          if cc -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg.exe src/openqmg.c 2>/dev/null; then
+            :
+          elif cc -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg.exe src/openqmg.c 2>/dev/null; then
+            :
+          else
+            cc -O2 -Wall -Wextra -Wpedantic -o openqmg.exe src/openqmg.c
+          fi
+          ./openqmg.exe --info prebuilt/bootsamsung.qmg
+          ./openqmg-c99.exe --info prebuilt/bootsamsung.qmg
+
+  android:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - aarch64-linux-android24-clang
+          - armv7a-linux-androideabi24-clang
+          - x86_64-linux-android24-clang
+          - i686-linux-android24-clang
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26d
+          add-to-path: true
+      - name: Build for ${{ matrix.target }}
+        run: |
+          set -eu
+          TC="${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC="$TC/${{ matrix.target }}"
+          "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
+          if "$CC" -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          elif "$CC" -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          else
+            "$CC" -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+          fi
+          file openqmg openqmg-c99
+
+  bsd-and-others:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: cpa.sh {0}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: freebsd
+            os: freebsd
+            version: '15.1'
+          - name: openbsd
+            os: openbsd
+            version: '8.0'
+          - name: netbsd
+            os: netbsd
+            version: '11.0'
+          - name: dragonflybsd
+            os: dragonflybsd
+            version: '6.4.2'
+          - name: midnightbsd
+            os: midnightbsd
+            version: '4.0.4'
+          - name: haiku
+            os: haiku
+            version: 'r1beta6'
+          - name: omnios
+            os: omnios
+            version: 'r151060'
+          - name: openindiana
+            os: openindiana
+            version: '2026.10.30'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start ${{ matrix.name }} VM
+        uses: cross-platform-actions/action@v1.8.0
+        with:
+          operating_system: ${{ matrix.os }}
+          architecture: x86-64
+          version: ${{ matrix.version }}
+          shell: bash
+          memory: 4G
+          cpu_count: 2
+      - name: Build and smoke test on ${{ matrix.name }}
+        run: |
+          set -eu
+          uname -a
+          if command -v cc >/dev/null 2>&1; then
+            CC=cc
+          elif command -v gcc >/dev/null 2>&1; then
+            CC=gcc
+          elif command -v clang >/dev/null 2>&1; then
+            CC=clang
+          else
+            echo "no C compiler found"
+            exit 1
+          fi
+          "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
+          if "$CC" -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          elif "$CC" -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+            :
+          else
+            "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+          fi
+          ./openqmg --info prebuilt/bootsamsung.qmg
+          ./openqmg-c99 --info prebuilt/bootsamsung.qmg
