@@ -232,9 +232,10 @@ jobs:
           - name: omnios
             os: omnios
             version: 'r151060'
-          - name: openindiana
-            os: openindiana
-            version: '2026.10.30'
+          # cross-platform-actions/action@v1.8.0 does not support openindiana yet.
+          # - name: openindiana
+          #   os: openindiana
+          #   version: '2026.10.30'
     steps:
       - uses: actions/checkout@v4
       - name: Start ${{ matrix.name }} VM
@@ -250,6 +251,22 @@ jobs:
         run: |
           set -eu
           uname -a
+          if [ "${{ matrix.name }}" = "omnios" ]; then
+            for d in /usr/gcc/*/bin /opt/gcc/*/bin; do
+              if [ -x "$d/gcc" ]; then
+                PATH="$d:$PATH"
+              fi
+            done
+            export PATH
+            if ! command -v cc >/dev/null 2>&1 && ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
+              SUDO=sudo
+              command -v sudo >/dev/null 2>&1 || SUDO=pfexec
+              $SUDO pkg set-publisher -g https://pkg.omnios.org/r151060/extra extra.omnios || true
+              $SUDO pkg refresh
+              $SUDO pkg install -y developer/clang-19 system/header
+              export PATH="/opt/ooce/bin:$PATH"
+            fi
+          fi
           if command -v cc >/dev/null 2>&1; then
             CC=cc
           elif command -v gcc >/dev/null 2>&1; then
