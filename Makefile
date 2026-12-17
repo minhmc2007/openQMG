@@ -1,5 +1,5 @@
 CC ?= gcc
-CFLAGS ?= -std=c23 -O2 -Wall -Wextra -Wpedantic
+CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Wpedantic
 
 all: openqmg
 

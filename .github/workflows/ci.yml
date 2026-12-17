@@ -28,38 +28,22 @@ jobs:
         run: |
           set -eu
           CC=${{ matrix.compiler }}
-          $CC -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
-          if $CC -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          elif $CC -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          else
-            $CC -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
-          fi
+          $CC -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
           ./openqmg --info prebuilt/bootsamsung.qmg
-          ./openqmg-c99 --info prebuilt/bootsamsung.qmg
       - name: Static glibc build
         if: matrix.compiler == 'gcc'
         run: |
           set -eu
-          gcc -std=c99 -O2 -Wall -Wextra -Wpedantic -static -o openqmg-c99-static src/openqmg_c99.c
-          if gcc -std=c23 -O2 -Wall -Wextra -Wpedantic -static -o openqmg-static src/openqmg.c 2>/dev/null; then
-            :
-          else
-            gcc -std=c2x -O2 -Wall -Wextra -Wpedantic -static -o openqmg-static src/openqmg.c
-          fi
-          file openqmg-static openqmg-c99-static
+          gcc -std=c99 -O2 -Wall -Wextra -Wpedantic -static -o openqmg-static src/openqmg.c
+          file openqmg-static
           ./openqmg-static --info prebuilt/bootsamsung.qmg
-          ./openqmg-c99-static --info prebuilt/bootsamsung.qmg
       - name: Static musl build
         if: matrix.compiler == 'gcc'
         run: |
           set -eu
-          musl-gcc -std=c99 -O2 -Wall -Wextra -Wpedantic -static -o openqmg-c99-musl src/openqmg_c99.c
-          musl-gcc -std=c2x -O2 -Wall -Wextra -Wpedantic -static -o openqmg-musl src/openqmg.c
-          file openqmg-musl openqmg-c99-musl
+          musl-gcc -std=c99 -O2 -Wall -Wextra -Wpedantic -static -o openqmg-musl src/openqmg.c
+          file openqmg-musl
           ./openqmg-musl --info prebuilt/bootsamsung.qmg
-          ./openqmg-c99-musl --info prebuilt/bootsamsung.qmg
       - name: Prepare release artifacts
         if: inputs.release == true && matrix.compiler == 'gcc'
         run: |
@@ -83,21 +67,11 @@ jobs:
         run: |
           set -eu
           apk add --no-cache build-base
-          cc -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
-          if cc -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          elif cc -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          else
-            cc -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
-          fi
-          cc -std=c99 -O2 -static -Wall -Wextra -Wpedantic -o openqmg-c99-static src/openqmg_c99.c
-          cc -O2 -static -Wall -Wextra -Wpedantic -o openqmg-static src/openqmg.c
-          file openqmg openqmg-c99 openqmg-static openqmg-c99-static
+          cc -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+          cc -std=c99 -O2 -Wall -Wextra -Wpedantic -static -o openqmg-static src/openqmg.c
+          file openqmg openqmg-static
           ./openqmg --info prebuilt/bootsamsung.qmg
-          ./openqmg-c99 --info prebuilt/bootsamsung.qmg
           ./openqmg-static --info prebuilt/bootsamsung.qmg
-          ./openqmg-c99-static --info prebuilt/bootsamsung.qmg
       - name: Prepare release artifacts
         if: inputs.release == true
         run: |
@@ -136,17 +110,9 @@ jobs:
             -v "$PWD:/src" -w /src alpine:latest sh -c '
               set -eu
               apk add --no-cache build-base
-              cc -std=c99 -O2 -static -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
-              if cc -std=c23 -O2 -static -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-                :
-              elif cc -std=c2x -O2 -static -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-                :
-              else
-                cc -O2 -static -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
-              fi
-              file openqmg openqmg-c99
+              cc -std=c99 -O2 -static -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+              file openqmg
               ./openqmg --info prebuilt/bootsamsung.qmg
-              ./openqmg-c99 --info prebuilt/bootsamsung.qmg
             '
       - name: Prepare release artifact
         if: inputs.release == true
@@ -174,53 +140,61 @@ jobs:
   #         set -eu
   #         uname -a
   #         clang --version
-  #         clang -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
-  #         if clang -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-  #           :
-  #         elif clang -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-  #           :
-  #         else
-  #           clang -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
-  #         fi
+  #         clang -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
   #         ./openqmg --info prebuilt/bootsamsung.qmg
-  #         ./openqmg-c99 --info prebuilt/bootsamsung.qmg
 
   windows-msys2:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.runner }}
     defaults:
       run:
         shell: msys2 {0}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: windows-latest
+            msystem: MSYS
+            install: gcc make
+            cc: cc
+          - arch: arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            install: mingw-w64-clang-aarch64-clang
+            cc: clang
     steps:
       - uses: actions/checkout@v7
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MSYS
+          msystem: ${{ matrix.msystem }}
           update: true
-          install: gcc make
+          install: ${{ matrix.install }}
       - name: Build and smoke test
+        env:
+          CC: ${{ matrix.cc }}
         run: |
           set -eu
-          cc --version
-          cc -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99.exe src/openqmg_c99.c
-          if cc -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg.exe src/openqmg.c 2>/dev/null; then
-            :
-          elif cc -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg.exe src/openqmg.c 2>/dev/null; then
-            :
-          else
-            cc -O2 -Wall -Wextra -Wpedantic -o openqmg.exe src/openqmg.c
-          fi
+          "$CC" --version
+          "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg.exe src/openqmg.c
+          file openqmg.exe
           ./openqmg.exe --info prebuilt/bootsamsung.qmg
-          ./openqmg-c99.exe --info prebuilt/bootsamsung.qmg
       - name: Prepare release artifact
         if: inputs.release == true
         run: |
+          set -eu
           mkdir -p dist
-          cp openqmg.exe dist/openqmg-windows-x86_64.exe
-          cp /usr/bin/msys-2.0.dll dist/msys-2.0.dll
+          cp openqmg.exe "dist/openqmg-windows-${{ matrix.arch }}.exe"
+          if [ "${{ matrix.arch }}" = "x86_64" ]; then
+            cp /usr/bin/msys-2.0.dll dist/msys-2.0.dll
+          else
+            ldd openqmg.exe | awk '$3 ~ /^\/clangarm64\/bin\// { print $3 }' | while read -r dll; do
+              cp "$dll" dist/
+            done
+          fi
       - uses: actions/upload-artifact@v7
         if: inputs.release == true
         with:
-          name: windows-x86_64
+          name: windows-${{ matrix.arch }}
           path: dist/*
 
   android:
@@ -249,15 +223,8 @@ jobs:
           set -eu
           TC="${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin"
           CC="$TC/${{ matrix.target }}"
-          "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
-          if "$CC" -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          elif "$CC" -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          else
-            "$CC" -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
-          fi
-          file openqmg openqmg-c99
+          "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+          file openqmg
       - name: Prepare release artifact
         if: inputs.release == true
         run: |
@@ -344,16 +311,8 @@ jobs:
             echo "no C compiler found"
             exit 1
           fi
-          "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
-          if "$CC" -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          elif "$CC" -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          else
-            "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
-          fi
+          "$CC" -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
           ./openqmg --info prebuilt/bootsamsung.qmg
-          ./openqmg-c99 --info prebuilt/bootsamsung.qmg
           mkdir -p dist
           cp openqmg "dist/openqmg-${{ matrix.name }}-x86_64"
       - uses: actions/upload-artifact@v7

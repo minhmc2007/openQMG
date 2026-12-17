@@ -1,4 +1,6 @@
+#ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <ctype.h>
 #include <errno.h>
 #include <signal.h>
@@ -7,10 +9,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <process.h>
+#else
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #define QMG_HEADER_SIZE 32u
+
+#ifdef _WIN32
+typedef intptr_t qmg_pid_t;
+#else
+typedef pid_t qmg_pid_t;
+#endif
 
 static const int32_t delta_table[513] = {
     0, 0, -32, 32, -1, -2080, -2048, -33,
@@ -518,19 +532,71 @@ static int ends_with_ci(const char *s, const char *suffix) {
     return 1;
 }
 
-enum video_codec {
-    CODEC_H264,
-    CODEC_H265,
-};
+static int qmg_wait(qmg_pid_t pid, int *exit_code) {
+#ifdef _WIN32
+    int status = 0;
+    if (_cwait(&status, pid, 0) < 0)
+        return -1;
+    *exit_code = status;
+    return 0;
+#else
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0)
+        return -1;
+    *exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    return 0;
+#endif
+}
 
-static FILE *open_ffmpeg(const char *path, const struct qmg_info *info,
-                         enum video_codec codec, int crf, pid_t *pid_out) {
+static FILE *qmg_spawn_stdin(char *const argv[], qmg_pid_t *pid_out) {
+#ifdef _WIN32
+    int fds[2];
+    if (_pipe(fds, 65536, _O_BINARY) != 0) {
+        fprintf(stderr, "openqmg: pipe: %s\n", strerror(errno));
+        return NULL;
+    }
+    int saved = _dup(_fileno(stdin));
+    if (saved < 0) {
+        fprintf(stderr, "openqmg: dup: %s\n", strerror(errno));
+        _close(fds[0]);
+        _close(fds[1]);
+        return NULL;
+    }
+    if (_dup2(fds[0], _fileno(stdin)) < 0) {
+        fprintf(stderr, "openqmg: dup2: %s\n", strerror(errno));
+        _close(saved);
+        _close(fds[0]);
+        _close(fds[1]);
+        return NULL;
+    }
+    _close(fds[0]);
+    qmg_pid_t pid = _spawnvp(_P_NOWAIT, argv[0], (const char *const *)argv);
+    int spawn_err = errno;
+    _dup2(saved, _fileno(stdin));
+    _close(saved);
+    if (pid < 0) {
+        _close(fds[1]);
+        fprintf(stderr, "openqmg: %s: %s\n", argv[0], strerror(spawn_err));
+        return NULL;
+    }
+    FILE *fp = _fdopen(fds[1], "wb");
+    if (!fp) {
+        int err = errno;
+        _close(fds[1]);
+        int exit_code;
+        qmg_wait(pid, &exit_code);
+        fprintf(stderr, "openqmg: fdopen: %s\n", strerror(err));
+        return NULL;
+    }
+    *pid_out = pid;
+    return fp;
+#else
     int fds[2];
     if (pipe(fds) != 0) {
         fprintf(stderr, "openqmg: pipe: %s\n", strerror(errno));
         return NULL;
     }
-    pid_t pid = fork();
+    qmg_pid_t pid = fork();
     if (pid < 0) {
         fprintf(stderr, "openqmg: fork: %s\n", strerror(errno));
         close(fds[0]);
@@ -544,27 +610,8 @@ static FILE *open_ffmpeg(const char *path, const struct qmg_info *info,
                 _exit(127);
             close(fds[0]);
         }
-        char size[32];
-        char fps[16];
-        char crf_str[16];
-        snprintf(size, sizeof(size), "%ux%u", info->width, info->height);
-        snprintf(fps, sizeof(fps), "%u", info->fps);
-        snprintf(crf_str, sizeof(crf_str), "%d", crf);
-        if (codec == CODEC_H265) {
-            execlp("ffmpeg", "ffmpeg", "-y", "-hide_banner", "-loglevel",
-                   "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", size,
-                   "-r", fps, "-i", "-", "-c:v", "libx265", "-crf", crf_str,
-                   "-x265-params", "log-level=error", "-pix_fmt", "yuv420p",
-                   "-tag:v", "hvc1", "-movflags", "+faststart", path,
-                   (char *)NULL);
-        } else {
-            execlp("ffmpeg", "ffmpeg", "-y", "-hide_banner", "-loglevel",
-                   "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", size,
-                   "-r", fps, "-i", "-", "-c:v", "libx264", "-crf", crf_str,
-                   "-pix_fmt", "yuv420p", "-movflags", "+faststart", path,
-                   (char *)NULL);
-        }
-        fprintf(stderr, "openqmg: ffmpeg: %s\n", strerror(errno));
+        execvp(argv[0], argv);
+        fprintf(stderr, "openqmg: %s: %s\n", argv[0], strerror(errno));
         _exit(127);
     }
     close(fds[0]);
@@ -572,13 +619,150 @@ static FILE *open_ffmpeg(const char *path, const struct qmg_info *info,
     if (!fp) {
         int err = errno;
         close(fds[1]);
-        int status;
-        waitpid(pid, &status, 0);
+        int exit_code;
+        qmg_wait(pid, &exit_code);
         fprintf(stderr, "openqmg: fdopen: %s\n", strerror(err));
         return NULL;
     }
     *pid_out = pid;
     return fp;
+#endif
+}
+
+static FILE *qmg_spawn_stdout(char *const argv[], qmg_pid_t *pid_out) {
+#ifdef _WIN32
+    int fds[2];
+    if (_pipe(fds, 65536, _O_BINARY) != 0) {
+        fprintf(stderr, "openqmg: pipe: %s\n", strerror(errno));
+        return NULL;
+    }
+    int saved = _dup(_fileno(stdout));
+    if (saved < 0) {
+        fprintf(stderr, "openqmg: dup: %s\n", strerror(errno));
+        _close(fds[0]);
+        _close(fds[1]);
+        return NULL;
+    }
+    if (_dup2(fds[1], _fileno(stdout)) < 0) {
+        fprintf(stderr, "openqmg: dup2: %s\n", strerror(errno));
+        _close(saved);
+        _close(fds[0]);
+        _close(fds[1]);
+        return NULL;
+    }
+    _close(fds[1]);
+    qmg_pid_t pid = _spawnvp(_P_NOWAIT, argv[0], (const char *const *)argv);
+    int spawn_err = errno;
+    _dup2(saved, _fileno(stdout));
+    _close(saved);
+    if (pid < 0) {
+        _close(fds[0]);
+        fprintf(stderr, "openqmg: %s: %s\n", argv[0], strerror(spawn_err));
+        return NULL;
+    }
+    FILE *fp = _fdopen(fds[0], "rb");
+    if (!fp) {
+        int err = errno;
+        _close(fds[0]);
+        int exit_code;
+        qmg_wait(pid, &exit_code);
+        fprintf(stderr, "openqmg: fdopen: %s\n", strerror(err));
+        return NULL;
+    }
+    *pid_out = pid;
+    return fp;
+#else
+    int fds[2];
+    if (pipe(fds) != 0) {
+        fprintf(stderr, "openqmg: pipe: %s\n", strerror(errno));
+        return NULL;
+    }
+    qmg_pid_t pid = fork();
+    if (pid < 0) {
+        fprintf(stderr, "openqmg: fork: %s\n", strerror(errno));
+        close(fds[0]);
+        close(fds[1]);
+        return NULL;
+    }
+    if (pid == 0) {
+        close(fds[0]);
+        if (fds[1] != STDOUT_FILENO) {
+            if (dup2(fds[1], STDOUT_FILENO) < 0)
+                _exit(127);
+            close(fds[1]);
+        }
+        execvp(argv[0], argv);
+        fprintf(stderr, "openqmg: %s: %s\n", argv[0], strerror(errno));
+        _exit(127);
+    }
+    close(fds[1]);
+    FILE *fp = fdopen(fds[0], "rb");
+    if (!fp) {
+        int err = errno;
+        close(fds[0]);
+        int exit_code;
+        qmg_wait(pid, &exit_code);
+        fprintf(stderr, "openqmg: fdopen: %s\n", strerror(err));
+        return NULL;
+    }
+    *pid_out = pid;
+    return fp;
+#endif
+}
+
+enum video_codec {
+    CODEC_H264,
+    CODEC_H265,
+};
+
+static FILE *open_ffmpeg(const char *path, const struct qmg_info *info,
+                         enum video_codec codec, int crf, qmg_pid_t *pid_out) {
+    char size[32];
+    char fps[16];
+    char crf_str[16];
+    snprintf(size, sizeof(size), "%ux%u", info->width, info->height);
+    snprintf(fps, sizeof(fps), "%u", info->fps);
+    snprintf(crf_str, sizeof(crf_str), "%d", crf);
+    char *argv[32];
+    int n = 0;
+    argv[n++] = "ffmpeg";
+    argv[n++] = "-y";
+    argv[n++] = "-hide_banner";
+    argv[n++] = "-loglevel";
+    argv[n++] = "error";
+    argv[n++] = "-f";
+    argv[n++] = "rawvideo";
+    argv[n++] = "-pix_fmt";
+    argv[n++] = "rgba";
+    argv[n++] = "-s";
+    argv[n++] = size;
+    argv[n++] = "-r";
+    argv[n++] = fps;
+    argv[n++] = "-i";
+    argv[n++] = "-";
+    argv[n++] = "-c:v";
+    if (codec == CODEC_H265) {
+        argv[n++] = "libx265";
+        argv[n++] = "-crf";
+        argv[n++] = crf_str;
+        argv[n++] = "-x265-params";
+        argv[n++] = "log-level=error";
+        argv[n++] = "-pix_fmt";
+        argv[n++] = "yuv420p";
+        argv[n++] = "-tag:v";
+        argv[n++] = "hvc1";
+    } else {
+        argv[n++] = "libx264";
+        argv[n++] = "-crf";
+        argv[n++] = crf_str;
+        argv[n++] = "-pix_fmt";
+        argv[n++] = "yuv420p";
+    }
+    argv[n++] = "-movflags";
+    argv[n++] = "+faststart";
+    argv[n++] = (char *)path;
+    argv[n] = NULL;
+    return qmg_spawn_stdin(argv, pid_out);
 }
 
 struct buffer {
@@ -834,49 +1018,22 @@ static int parse_u16_arg(const char *s, unsigned long max, unsigned long *out) {
 
 static int probe_video(const char *path, uint16_t *width, uint16_t *height,
                        uint16_t *fps) {
-    int fds[2];
-    if (pipe(fds) != 0) {
-        fprintf(stderr, "openqmg: pipe: %s\n", strerror(errno));
+    char *argv[] = {
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "stream=width,height,r_frame_rate",
+        "-of", "default=nw=1:nk=1", (char *)path, NULL,
+    };
+    qmg_pid_t pid;
+    FILE *fp = qmg_spawn_stdout(argv, &pid);
+    if (!fp)
         return -1;
-    }
-    pid_t pid = fork();
-    if (pid < 0) {
-        fprintf(stderr, "openqmg: fork: %s\n", strerror(errno));
-        close(fds[0]);
-        close(fds[1]);
-        return -1;
-    }
-    if (pid == 0) {
-        close(fds[0]);
-        if (fds[1] != STDOUT_FILENO) {
-            if (dup2(fds[1], STDOUT_FILENO) < 0)
-                _exit(127);
-            close(fds[1]);
-        }
-        execlp("ffprobe", "ffprobe", "-v", "error", "-select_streams", "v:0",
-               "-show_entries", "stream=width,height,r_frame_rate",
-               "-of", "default=nw=1:nk=1", path, (char *)NULL);
-        _exit(127);
-    }
-    close(fds[1]);
-    FILE *fp = fdopen(fds[0], "r");
-    if (!fp) {
-        int err = errno;
-        close(fds[0]);
-        int status;
-        waitpid(pid, &status, 0);
-        fprintf(stderr, "openqmg: fdopen: %s\n", strerror(err));
-        return -1;
-    }
     char lines[3][64] = { { 0 } };
     int got = 0;
     while (got < 3 && fgets(lines[got], sizeof lines[got], fp))
         got++;
     fclose(fp);
-    int status;
-    if (waitpid(pid, &status, 0) < 0)
-        return -1;
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || got < 3)
+    int exit_code;
+    if (qmg_wait(pid, &exit_code) != 0 || exit_code != 0 || got < 3)
         return -1;
 
     for (int i = 0; i < 3; i++) {
@@ -906,47 +1063,18 @@ static int probe_video(const char *path, uint16_t *width, uint16_t *height,
 }
 
 static FILE *open_ffmpeg_input(const char *path, uint16_t width,
-                               uint16_t height, uint16_t fps, pid_t *pid_out) {
-    int fds[2];
-    if (pipe(fds) != 0) {
-        fprintf(stderr, "openqmg: pipe: %s\n", strerror(errno));
-        return NULL;
-    }
-    pid_t pid = fork();
-    if (pid < 0) {
-        fprintf(stderr, "openqmg: fork: %s\n", strerror(errno));
-        close(fds[0]);
-        close(fds[1]);
-        return NULL;
-    }
-    if (pid == 0) {
-        close(fds[0]);
-        if (fds[1] != STDOUT_FILENO) {
-            if (dup2(fds[1], STDOUT_FILENO) < 0)
-                _exit(127);
-            close(fds[1]);
-        }
-        char size[32];
-        char fps_str[16];
-        snprintf(size, sizeof(size), "%ux%u", width, height);
-        snprintf(fps_str, sizeof(fps_str), "%u", fps);
-        execlp("ffmpeg", "ffmpeg", "-v", "error", "-i", path, "-an",
-               "-f", "rawvideo", "-pix_fmt", "rgba", "-s", size, "-r",
-               fps_str, "-", (char *)NULL);
-        _exit(127);
-    }
-    close(fds[1]);
-    FILE *fp = fdopen(fds[0], "rb");
-    if (!fp) {
-        int err = errno;
-        close(fds[0]);
-        int status;
-        waitpid(pid, &status, 0);
-        fprintf(stderr, "openqmg: fdopen: %s\n", strerror(err));
-        return NULL;
-    }
-    *pid_out = pid;
-    return fp;
+                               uint16_t height, uint16_t fps,
+                               qmg_pid_t *pid_out) {
+    char size[32];
+    char fps_str[16];
+    snprintf(size, sizeof(size), "%ux%u", width, height);
+    snprintf(fps_str, sizeof(fps_str), "%u", fps);
+    char *argv[] = {
+        "ffmpeg", "-v", "error", "-i", (char *)path, "-an",
+        "-f", "rawvideo", "-pix_fmt", "rgba", "-s", size, "-r",
+        fps_str, "-", NULL,
+    };
+    return qmg_spawn_stdout(argv, pid_out);
 }
 
 static int encode_stream(FILE *in, const char *out_path, uint16_t width,
@@ -1130,18 +1258,18 @@ static int run_encode_mode(const struct cli_options *opt) {
         return 2;
     }
 
-    pid_t child = -1;
+    qmg_pid_t child = -1;
     FILE *in = open_ffmpeg_input(opt->input, width, height, fps, &child);
     if (!in)
         return 1;
     int rc = encode_stream(in, opt->output, width, height, fps);
     if (fclose(in) != 0 && rc == 0)
         rc = 1;
-    int status;
-    if (waitpid(child, &status, 0) < 0) {
-        fprintf(stderr, "openqmg: waitpid: %s\n", strerror(errno));
+    int exit_code;
+    if (qmg_wait(child, &exit_code) != 0) {
+        fprintf(stderr, "openqmg: wait: %s\n", strerror(errno));
         rc = 1;
-    } else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+    } else if (exit_code != 0) {
         fprintf(stderr, "openqmg: ffmpeg failed\n");
         rc = 1;
     }
@@ -1190,7 +1318,7 @@ static int run_decode_mode(const struct cli_options *opt) {
     }
 
     FILE *out = stdout;
-    pid_t child = -1;
+    qmg_pid_t child = -1;
     int close_out = 0;
     if (output_path && strcmp(output_path, "-") != 0) {
         if (ends_with_ci(output_path, ".mp4")) {
@@ -1262,11 +1390,11 @@ static int run_decode_mode(const struct cli_options *opt) {
         rc = 1;
     }
     if (child > 0) {
-        int status;
-        if (waitpid(child, &status, 0) < 0) {
-            fprintf(stderr, "openqmg: waitpid: %s\n", strerror(errno));
+        int exit_code;
+        if (qmg_wait(child, &exit_code) != 0) {
+            fprintf(stderr, "openqmg: wait: %s\n", strerror(errno));
             rc = 1;
-        } else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        } else if (exit_code != 0) {
             fprintf(stderr, "openqmg: ffmpeg failed\n");
             rc = 1;
         }
@@ -1301,7 +1429,12 @@ static void usage(const char *argv0) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#else
     signal(SIGPIPE, SIG_IGN);
+#endif
 
     struct cli_options opt = {
         .codec = CODEC_H264,

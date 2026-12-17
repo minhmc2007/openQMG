@@ -1,6 +1,6 @@
 # openQMG
 
-Pure C23 decoder and encoder for Samsung QMG/Qmage animations.
+Pure C99 decoder and encoder for Samsung QMG/Qmage animations.
 
 ## Build
 
