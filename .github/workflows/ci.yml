@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a GitHub release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,6 +60,17 @@ jobs:
           file openqmg-musl openqmg-c99-musl
           ./openqmg-musl --info prebuilt/bootsamsung.qmg
           ./openqmg-c99-musl --info prebuilt/bootsamsung.qmg
+      - name: Prepare release artifacts
+        if: inputs.release == true && matrix.compiler == 'gcc'
+        run: |
+          mkdir -p dist
+          cp openqmg-static dist/openqmg-linux-x86_64-glibc-static
+          cp openqmg-musl dist/openqmg-linux-x86_64-musl-static
+      - uses: actions/upload-artifact@v7
+        if: inputs.release == true && matrix.compiler == 'gcc'
+        with:
+          name: linux-x86_64
+          path: dist/*
 
   musl-alpine:
     runs-on: ubuntu-latest
@@ -88,14 +104,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform:
-          - linux/arm64
-          - linux/riscv64
-          - linux/ppc64le
-          - linux/s390x
+        include:
+          - arch: arm64
+            platform: linux/arm64
+          - arch: riscv64
+            platform: linux/riscv64
+          - arch: ppc64le
+            platform: linux/ppc64le
+          - arch: s390x
+            platform: linux/s390x
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
         with:
           platforms: ${{ matrix.platform }}
       - name: Build and run on ${{ matrix.platform }}
@@ -117,6 +137,17 @@ jobs:
               ./openqmg --info prebuilt/bootsamsung.qmg
               ./openqmg-c99 --info prebuilt/bootsamsung.qmg
             '
+      - name: Prepare release artifact
+        if: inputs.release == true
+        run: |
+          mkdir -p dist
+          cp openqmg "dist/openqmg-linux-${{ matrix.arch }}-musl-static"
+          chmod +x "dist/openqmg-linux-${{ matrix.arch }}-musl-static"
+      - uses: actions/upload-artifact@v7
+        if: inputs.release == true
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
 
   # macOS runners are unavailable.
   # macos:
@@ -169,17 +200,32 @@ jobs:
           fi
           ./openqmg.exe --info prebuilt/bootsamsung.qmg
           ./openqmg-c99.exe --info prebuilt/bootsamsung.qmg
+      - name: Prepare release artifact
+        if: inputs.release == true
+        run: |
+          mkdir -p dist
+          cp openqmg.exe dist/openqmg-windows-x86_64.exe
+          cp /usr/bin/msys-2.0.dll dist/msys-2.0.dll
+      - uses: actions/upload-artifact@v7
+        if: inputs.release == true
+        with:
+          name: windows-x86_64
+          path: dist/*
 
   android:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - aarch64-linux-android24-clang
-          - armv7a-linux-androideabi24-clang
-          - x86_64-linux-android24-clang
-          - i686-linux-android24-clang
+        include:
+          - arch: aarch64
+            target: aarch64-linux-android24-clang
+          - arch: armv7a
+            target: armv7a-linux-androideabi24-clang
+          - arch: x86_64
+            target: x86_64-linux-android24-clang
+          - arch: i686
+            target: i686-linux-android24-clang
     steps:
       - uses: actions/checkout@v7
       - uses: nttld/setup-ndk@v1
@@ -201,6 +247,16 @@ jobs:
             "$CC" -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
           fi
           file openqmg openqmg-c99
+      - name: Prepare release artifact
+        if: inputs.release == true
+        run: |
+          mkdir -p dist
+          cp openqmg "dist/openqmg-android-${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v7
+        if: inputs.release == true
+        with:
+          name: android-${{ matrix.arch }}
+          path: dist/*
 
   bsd-and-others:
     runs-on: ubuntu-latest
@@ -287,3 +343,63 @@ jobs:
           fi
           ./openqmg --info prebuilt/bootsamsung.qmg
           ./openqmg-c99 --info prebuilt/bootsamsung.qmg
+          mkdir -p dist
+          cp openqmg "dist/openqmg-${{ matrix.name }}-x86_64"
+      - uses: actions/upload-artifact@v7
+        if: inputs.release == true
+        with:
+          name: ${{ matrix.name }}-x86_64
+          path: dist/*
+
+  release:
+    runs-on: ubuntu-latest
+    needs:
+      - linux
+      - linux-cross-arch
+      - windows-msys2
+      - android
+      - bsd-and-others
+    if: inputs.release == true
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Compute next version tag
+        id: version
+        run: |
+          set -eu
+          latest=$(git tag -l | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
+          if [ -z "$latest" ]; then
+            next=0.0.0
+          else
+            IFS=. read -r major minor patch <<< "$latest"
+            patch=$((patch + 1))
+            if [ "$patch" -ge 10 ]; then
+              patch=0
+              minor=$((minor + 1))
+            fi
+            if [ "$minor" -ge 10 ]; then
+              minor=0
+              major=$((major + 1))
+            fi
+            next="$major.$minor.$patch"
+          fi
+          echo "tag=$next" >> "$GITHUB_OUTPUT"
+          echo "Releasing $next"
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -eu
+          ls -l release-assets
+          gh release create "$TAG" release-assets/* \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --generate-notes
