@@ -105,14 +105,15 @@ jobs:
             -v "$PWD:/src" -w /src alpine:latest sh -c '
               set -eu
               apk add --no-cache build-base
-              cc -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
-              if cc -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+              cc -std=c99 -O2 -static -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
+              if cc -std=c23 -O2 -static -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
                 :
-              elif cc -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+              elif cc -std=c2x -O2 -static -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
                 :
               else
-                cc -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+                cc -O2 -static -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
               fi
+              file openqmg openqmg-c99
               ./openqmg --info prebuilt/bootsamsung.qmg
               ./openqmg-c99 --info prebuilt/bootsamsung.qmg
             '
