@@ -16,7 +16,7 @@ jobs:
       matrix:
         compiler: [gcc, clang]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install tools
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - name: Build and smoke test
@@ -62,7 +62,7 @@ jobs:
     steps:
       - name: Install git
         run: apk add --no-cache git
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build musl dynamic and static
         run: |
           set -eu
@@ -94,7 +94,7 @@ jobs:
           - linux/ppc64le
           - linux/s390x
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: ${{ matrix.platform }}
@@ -126,7 +126,7 @@ jobs:
   #     matrix:
   #       runner: [macos-latest, macos-14]
   #   steps:
-  #     - uses: actions/checkout@v4
+  #     - uses: actions/checkout@v7
   #     - name: Build and smoke test
   #       run: |
   #         set -eu
@@ -149,7 +149,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MSYS
@@ -181,7 +181,7 @@ jobs:
           - x86_64-linux-android24-clang
           - i686-linux-android24-clang
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: nttld/setup-ndk@v1
         id: setup-ndk
         with:
@@ -237,7 +237,7 @@ jobs:
           #   os: openindiana
           #   version: '2026.10.30'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start ${{ matrix.name }} VM
         uses: cross-platform-actions/action@v1.8.0
         with:
