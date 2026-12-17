@@ -136,7 +136,7 @@ if read1() == 0:
 
 ## Output
 
-The decoder produces a 16-bit RGB565 framebuffer, row-major. `qmg2rgba` converts each pixel to RGBA8888:
+The decoder produces a 16-bit RGB565 framebuffer, row-major. `openqmg` converts each pixel to RGBA8888:
 
 ```
 r = (v >> 11) & 0x1f

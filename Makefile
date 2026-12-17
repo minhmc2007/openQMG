@@ -1,12 +1,12 @@
 CC ?= gcc
 CFLAGS ?= -std=c23 -O2 -Wall -Wextra -Wpedantic
 
-all: qmg2rgba
+all: openqmg
 
-qmg2rgba: src/qmg2rgba.c
+openqmg: src/openqmg.c
 	$(CC) $(CFLAGS) -o $@ $<
 
 clean:
-	rm -f qmg2rgba
+	rm -f openqmg
 
 .PHONY: all clean
