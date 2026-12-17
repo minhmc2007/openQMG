@@ -263,7 +263,7 @@ jobs:
               command -v sudo >/dev/null 2>&1 || SUDO=pfexec
               $SUDO pkg set-publisher -g https://pkg.omnios.org/r151060/extra extra.omnios || true
               $SUDO pkg refresh
-              $SUDO pkg install -y developer/clang-19 system/header
+              $SUDO pkg install --accept -q developer/clang-19 system/header
               export PATH="/opt/ooce/bin:$PATH"
             fi
           fi
