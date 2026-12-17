@@ -118,29 +118,30 @@ jobs:
               ./openqmg-c99 --info prebuilt/bootsamsung.qmg
             '
 
-  macos:
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-latest, macos-14]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build and smoke test
-        run: |
-          set -eu
-          uname -a
-          clang --version
-          clang -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
-          if clang -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          elif clang -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
-            :
-          else
-            clang -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
-          fi
-          ./openqmg --info prebuilt/bootsamsung.qmg
-          ./openqmg-c99 --info prebuilt/bootsamsung.qmg
+  # macOS runners are unavailable.
+  # macos:
+  #   runs-on: ${{ matrix.runner }}
+  #   strategy:
+  #     fail-fast: false
+  #     matrix:
+  #       runner: [macos-latest, macos-14]
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - name: Build and smoke test
+  #       run: |
+  #         set -eu
+  #         uname -a
+  #         clang --version
+  #         clang -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg-c99 src/openqmg_c99.c
+  #         if clang -std=c23 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+  #           :
+  #         elif clang -std=c2x -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c 2>/dev/null; then
+  #           :
+  #         else
+  #           clang -std=c99 -O2 -Wall -Wextra -Wpedantic -o openqmg src/openqmg.c
+  #         fi
+  #         ./openqmg --info prebuilt/bootsamsung.qmg
+  #         ./openqmg-c99 --info prebuilt/bootsamsung.qmg
 
   windows-msys2:
     runs-on: windows-latest
